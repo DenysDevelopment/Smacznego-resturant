@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# A newer push to the same branch makes the running check obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Pre-existing react-hooks violations are baselined in
+      # eslint-suppressions.json, so this blocks NEW ones without demanding a
+      # 7-file refactor first. Fixed one? `npm run lint:prune` drops it from the
+      # baseline — leaving a stale entry there is itself a lint failure.
+      - run: npm run lint
+
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # next-env.d.ts and .next/types are git-ignored, so tsc has nothing to
+      # resolve `next` route/page types against until typegen regenerates them.
+      - name: Generate Next.js types
+        run: npx next typegen
+      - name: tsc --noEmit
+        run: npx tsc --noEmit
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    env:
+      # Public pages read Supabase through `cookies()`, so nothing is prerendered
+      # and no live database is needed here. These placeholders only have to be a
+      # parseable URL — next.config.ts derives the CSP host from them.
+      NEXT_PUBLIC_SUPABASE_URL: https://ci.supabase.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      # Before `npm ci` on purpose: hashFiles() walks the whole workspace, and
+      # an installed node_modules makes that crawl painfully slow.
+      - name: Restore Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
+      - run: npm ci
+      - run: npm run build
+      - name: Assert standalone output exists
+        run: test -f .next/standalone/server.js
+
+  migrations:
+    name: Supabase migrations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      # Uses the CLI pinned in devDependencies so CI and local dev agree.
+      - run: npm ci
+      - name: Start local Postgres
+        run: npx supabase db start
+      - name: Replay every migration + seed from an empty database
+        run: npx supabase db reset
+      - name: Lint schema
+        run: npx supabase db lint --local --level error --fail-on error
+      - name: Stop
+        if: always()
+        run: npx supabase stop --no-backup
+
+  workflows:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Catches what YAML validity does not: unavailable contexts (e.g. `secrets`
+      # in a step `if:`), bad action inputs, shellcheck issues inside `run:`.
+      - uses: docker://rhysd/actionlint:latest
+        with:
+          args: -color
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # Blocking gate. `high` is deliberately not the threshold: next@16 pins
+      # vulnerable postcss/sharp transitively and the only "fix" npm offers is
+      # downgrading to next@9. Raise this to `high` once upstream ships patches.
+      - name: Fail on critical advisories
+        run: npm audit --audit-level=critical
+      - name: Report high advisories (informational)
+        if: always()
+        continue-on-error: true
+        run: npm audit --audit-level=high

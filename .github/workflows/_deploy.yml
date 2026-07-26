@@ -1,0 +1,85 @@
+# Reusable: ships deploy/ to the VPS and swaps the running image.
+# Called by deploy.yml (after a merge to main) and rollback.yml (manually).
+name: _deploy
+
+on:
+  workflow_call:
+    inputs:
+      image_ref:
+        description: Fully-qualified image to run, e.g. ghcr.io/owner/repo:sha-1a2b3c4
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    runs-on: ubuntu-latest
+    # Add required reviewers to this environment in repo settings to turn every
+    # production deploy into a manual approval gate.
+    environment: production
+    env:
+      # Lifted to job env because the `secrets` context is not available in a
+      # step-level `if:` — only `env` and `vars` are.
+      GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+      APP_DIR: ${{ vars.VPS_APP_DIR || '/opt/smacznego' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          # Pinned host key, not ssh-keyscan: a deploy key is the keys to prod,
+          # so trust-on-first-use against a hijacked DNS record is not good enough.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host vps
+            HostName $VPS_HOST
+            User $VPS_USER
+            Port $VPS_PORT
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Log the VPS in to GHCR
+        # Only needed while the package is private (it inherits repo visibility).
+        if: ${{ env.GHCR_PULL_TOKEN != '' }}
+        run: |
+          # Token goes over stdin so it never appears in a command line or in ps.
+          printf '%s' "$GHCR_PULL_TOKEN" \
+            | ssh vps "docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin"
+
+      - name: Ship compose files
+        run: |
+          # SC2029: $APP_DIR is meant to expand here, on the runner — the server
+          # has no such variable.
+          # shellcheck disable=SC2029
+          ssh vps "mkdir -p '$APP_DIR'"
+          scp deploy/docker-compose.yml deploy/deploy.sh "vps:$APP_DIR/"
+          # shellcheck disable=SC2029
+          ssh vps "chmod +x '$APP_DIR/deploy.sh'"
+
+      - name: Release ${{ inputs.image_ref }}
+        run: |
+          # shellcheck disable=SC2029
+          ssh vps "'$APP_DIR/deploy.sh' '${{ inputs.image_ref }}'"
+
+      - name: Public smoke test
+        if: ${{ vars.PUBLIC_URL != '' }}
+        run: |
+          curl -fsS -m 15 -o /dev/null "${{ vars.PUBLIC_URL }}/api/health"
+          curl -fsS -m 20 -o /dev/null "${{ vars.PUBLIC_URL }}/pl/menu"
+          echo "public smoke test ok"

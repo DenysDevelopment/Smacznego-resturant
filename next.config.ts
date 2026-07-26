@@ -49,6 +49,9 @@ const supabaseUrl = (() => {
 })()
 
 const nextConfig: NextConfig = {
+  // Docker deploy: emit .next/standalone with a self-contained server.js so the
+  // runtime image needs no node_modules install. See docs/deployment.md.
+  output: 'standalone',
   images: {
     remotePatterns: supabaseUrl
       ? [

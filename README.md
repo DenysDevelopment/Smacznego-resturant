@@ -1,5 +1,14 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## CI/CD
+
+Every pull request runs lint, type check, unit tests, a production build, a
+from-scratch replay of the Supabase migrations, and a dependency audit. Merging
+to `main` builds a Docker image, pushes it to GHCR, applies migrations to the
+production database and releases it to the VPS with an automatic rollback if the
+new container doesn't come up. Setup, secrets and the rollback procedure:
+[`docs/deployment.md`](docs/deployment.md).
+
 ## Auth notes
 
 Admin/courier sessions are stateless HMAC cookies signed with `AUTH_SECRET`
