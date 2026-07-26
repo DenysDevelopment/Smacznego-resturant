@@ -1,0 +1,58 @@
+# One-shot bootstrap for a fresh environment: loads supabase/seed.sql (menu,
+# dishes, option groups, restaurant settings) into the linked project.
+#
+# seed.sql has no ON CONFLICT and generates its own ids, so a second run would
+# duplicate the entire menu. Two guards: you must type SEED to start, and the
+# job aborts if `categories` already has rows.
+name: Seed database
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type SEED to confirm loading seed.sql into production'
+        required: true
+        type: string
+
+concurrency:
+  group: db-seed-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  seed:
+    name: Load seed.sql
+    if: ${{ inputs.confirm == 'SEED' }}
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      - name: Link the production project
+        run: npx supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}" -p "$SUPABASE_DB_PASSWORD" --yes
+
+      # Raises inside Postgres rather than parsing CLI output: any existing row
+      # aborts the transaction and fails the step, so the seed never runs twice.
+      - name: Refuse to seed a database that already has a menu
+        run: |
+          npx supabase db query --linked "do \$\$ begin if (select count(*) from public.categories) > 0 then raise exception 'categories is not empty - refusing to seed'; end if; end \$\$;"
+
+      - name: Load seed.sql
+        run: npx supabase db query --linked -f supabase/seed.sql
+
+      - name: Verify
+        run: |
+          npx supabase db query --linked "select 'categories' as t, count(*) from public.categories union all select 'dishes', count(*) from public.dishes union all select 'settings', count(*) from public.restaurant_settings;"
