@@ -1,0 +1,20 @@
+# Lives at $VPS_APP_DIR on the server; overwritten by the deploy workflow on
+# every run. Two env files on purpose:
+#   .env      — read by Compose itself for ${IMAGE} / ${APP_PORT}; deploy.sh rewrites it
+#   .env.app  — runtime secrets handed to the container; managed by hand on the server
+name: smacznego
+
+services:
+  web:
+    image: ${IMAGE:?IMAGE is not set in .env}
+    restart: unless-stopped
+    env_file:
+      - .env.app
+    ports:
+      # Bound to loopback only — nginx/Caddy terminates TLS in front of it.
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

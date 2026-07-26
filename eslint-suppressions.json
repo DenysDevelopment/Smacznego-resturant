@@ -1,0 +1,37 @@
+{
+  "app/[locale]/page.tsx": {
+    "react-hooks/static-components": {
+      "count": 4
+    }
+  },
+  "components/CartProvider.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/admin/CompletedTimer.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/admin/menu/MenuBrowser.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/admin/settings/HoursEditor.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "components/checkout/CheckoutForm.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/order/OrdersMenu.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  }
+}

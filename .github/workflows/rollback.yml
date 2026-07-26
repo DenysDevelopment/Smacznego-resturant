@@ -1,0 +1,44 @@
+# Redeploy a previously published image without rebuilding.
+# Find a tag under the repo's Packages tab, or run:
+#   gh api /user/packages/container/<package>/versions --jq '.[].metadata.container.tags'
+#
+# Database migrations are deliberately NOT reverted: `supabase db push` only
+# rolls forward. If a release needs a schema change undone, write a new
+# migration for it — rolling the app back to an older image is safe only when
+# the newer schema is still backwards compatible.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag to redeploy (e.g. sha-1a2b3c4 or latest)'
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve image
+    runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.meta.outputs.image_ref }}
+    steps:
+      - id: meta
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          echo "image_ref=ghcr.io/$repo:${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Release
+    needs: resolve
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      image_ref: ${{ needs.resolve.outputs.image_ref }}
+    secrets: inherit

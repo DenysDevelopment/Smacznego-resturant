@@ -1,0 +1,25 @@
+.git
+.github
+node_modules
+.next
+out
+build
+coverage
+
+# never bake local secrets into an image
+.env
+.env.*
+!.env.example
+
+# local tooling / scratch output
+.superpowers
+.playwright-cli
+output
+docs
+deploy
+supabase/.branches
+supabase/.temp
+*.tsbuildinfo
+
+.DS_Store
+npm-debug.log*
