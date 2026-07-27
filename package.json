@@ -13,7 +13,7 @@
     "test:watch": "NODE_OPTIONS=--no-experimental-webstorage vitest"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.12.0",
+    "@supabase/ssr": "^0.12.3",
     "@supabase/supabase-js": "^2.110.0",
     "next": "^16.2.11",
     "next-intl": "^4.13.1",
@@ -33,7 +33,7 @@
     "eslint": "^9",
     "eslint-config-next": "^16.2.11",
     "jsdom": "^29.1.1",
-    "supabase": "^2.109.0",
+    "supabase": "^2.109.1",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.9"
