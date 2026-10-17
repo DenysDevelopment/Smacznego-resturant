@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1
 
 # ---------- deps: install exactly what package-lock.json pins ----------
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
 # ---------- builder: next build -> .next/standalone ----------
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
@@ -28,7 +28,7 @@ ENV NODE_ENV=production
 RUN npm run build
 
 # ---------- runner ----------
-FROM node:24-alpine AS runner
+FROM node:26-alpine AS runner
 RUN apk add --no-cache libc6-compat wget
 WORKDIR /app
 
